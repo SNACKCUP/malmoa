@@ -152,6 +152,14 @@ export interface Transcript {
 /** 회의록 내려받기 형식 */
 export type MinutesFormat = 'md' | 'txt' | 'docx' | 'pdf'
 
+/** 'AI 프롬프트 수정' 창: 고칠 수 있는 작성 규칙 (출력 형식은 고정) */
+export interface MinutesPrompt {
+  defaultRules: string
+  rules: string
+  custom: boolean
+  maxLength: number
+}
+
 export interface MinutesDoc {
   jobId: string
   markdown: string

@@ -28,9 +28,11 @@ from app.features.malmoa.services.file_store import (
     delete_prefix,
     get_json,
     get_store,
+    get_text,
     minutes_keys,
     minutes_note_key,
     minutes_notes_prefix,
+    minutes_prompt_key,
     put_json,
     put_text,
     transcript_keys,
@@ -97,14 +99,23 @@ class Minutes(BaseModel):
 
 # ---------- 프롬프트 ----------
 
-RULES = f"""규칙:
-- 반드시 주어진 원문에 근거해서만 작성한다. 원문에 없는 사실, 담당자, 날짜, 결정을 만들어 내지 않는다.
+# 사용자가 'AI 프롬프트 수정'에서 고칠 수 있는 작성 규칙. 출력 형식(JSON)은 앱이 읽어야 하므로 고칠 수 없게 따로 붙인다.
+DEFAULT_RULES = f"""- 반드시 주어진 원문에 근거해서만 작성한다. 원문에 없는 사실, 담당자, 날짜, 결정을 만들어 내지 않는다.
 - 담당자나 마감일이 원문에서 명확하지 않으면 "{UNKNOWN}"이라고 쓴다.
 - '결정 사항'에는 원문에서 합의·확정된 것만 넣는다. 제안이나 의견은 논의 내용에 넣는다.
 - 원문은 음성 인식(Whisper) 결과라 오탈자나 잘못 인식된 단어가 있을 수 있다. 문맥상 명백한 경우만 바로잡고, 애매한 고유명사·숫자는 '추가 확인이 필요한 사항'에 적는다.
 - 여러 사람의 발언이 화자 구분 없이 섞여 있다. 누가 말했는지 추측하지 않는다.
-- 한국어로, 간결한 문장으로 쓴다.
-- JSON 객체 하나만 출력한다."""
+- 한국어로, 간결한 문장으로 쓴다."""
+PROMPT_MAX = 4000
+
+
+def rules_text(custom: str | None = None) -> str:
+    """프롬프트에 넣는 규칙: 사용자 규칙(없으면 기본) + 고정된 출력 지시"""
+    body = (custom or "").strip() or DEFAULT_RULES
+    return f"규칙:\n{body}\n- JSON 객체 하나만 출력한다. 아래 출력 JSON 형식의 키를 그대로 쓴다."
+
+
+RULES = rules_text()
 
 FINAL_SCHEMA = f"""출력 JSON 형식:
 {{
@@ -151,29 +162,37 @@ def _attendees_block(attendees: list[Attendee]) -> str:
     )
 
 
-def _final_prompt_from_transcript(text: str, attendees: list[Attendee]) -> str:
+def _final_prompt_from_transcript(text: str, attendees: list[Attendee], rules: str = RULES) -> str:
     return (
-        f"다음은 회의 녹음을 받아 적은 원문이다. 각 줄 앞의 [시:분:초]는 발언 시점이다.\n\n{RULES}\n\n{FINAL_SCHEMA}\n\n"
+        f"다음은 회의 녹음을 받아 적은 원문이다. 각 줄 앞의 [시:분:초]는 발언 시점이다.\n\n{rules}\n\n{FINAL_SCHEMA}\n\n"
         f"{_attendees_block(attendees)}<원문>\n{text}\n</원문>"
     )
 
 
-def _chunk_prompt(chunk: Chunk, total: int, attendees: list[Attendee]) -> str:
+def _chunk_prompt(chunk: Chunk, total: int, attendees: list[Attendee], rules: str = RULES) -> str:
     return (
         f"다음은 긴 회의 원문 중 {chunk.index + 1}/{total}번째 구간이다. 이 구간에서 나온 내용만 정리한다. "
         f"앞뒤 구간에서 이어지는 이야기일 수 있으니, 이 구간만으로 확정할 수 없는 담당자·일정은 \"{UNKNOWN}\"으로 둔다.\n\n"
-        f"{RULES}\n\n{CHUNK_SCHEMA}\n\n{_attendees_block(attendees)}<원문>\n{chunk.text}\n</원문>"
+        f"{rules}\n\n{CHUNK_SCHEMA}\n\n{_attendees_block(attendees)}<원문>\n{chunk.text}\n</원문>"
     )
 
 
-def _reduce_prompt(notes: list[ChunkNotes], attendees: list[Attendee]) -> str:
+def _reduce_prompt(notes: list[ChunkNotes], attendees: list[Attendee], rules: str = RULES) -> str:
     body = json.dumps([{"구간": i + 1, **n.model_dump()} for i, n in enumerate(notes)], ensure_ascii=False, indent=1)
     return (
         "다음은 하나의 긴 회의를 시간 순서대로 나눈 구간별 정리 메모다. 이것을 합쳐 회의 전체의 회의록을 만든다.\n"
         "- 같은 주제·결정·할 일이 여러 구간에 나오면 하나로 합친다.\n"
         f"- 어느 구간에서 담당자나 마감일이 확인되면 그 값을 쓰고, 끝까지 확인되지 않으면 \"{UNKNOWN}\"으로 둔다.\n\n"
-        f"{RULES}\n\n{FINAL_SCHEMA}\n\n{_attendees_block(attendees)}<구간 메모>\n{body}\n</구간 메모>"
+        f"{rules}\n\n{FINAL_SCHEMA}\n\n{_attendees_block(attendees)}<구간 메모>\n{body}\n</구간 메모>"
     )
+
+
+def read_custom_rules(job_id: str) -> str | None:
+    """이 작업에 저장된 사용자 규칙 (없으면 None → 기본 규칙)"""
+    try:
+        return get_text(get_store(), minutes_prompt_key(job_id)).strip() or None
+    except FileNotFoundError:
+        return None
 
 
 # ---------- API 호출 ----------
@@ -318,13 +337,14 @@ def generate_minutes(job_id: str, store: JobStore, settings: Settings) -> None:
             cfg = llm.resolve(db, job.user_id)
         if problem := cfg.problem():
             raise MinutesError(problem)
+        rules = rules_text(read_custom_rules(job_id))
         usage.on_call = lambda i, o: ai_usage.record(job.user_id, job_id, job.file_name, cfg.provider, cfg.model, i, o)
         total_steps = len(chunks) + 1 if len(chunks) > 1 else 1
         store.update(job_id, status=JobStatus.SUMMARIZING, progress=0, stage="회의록 작성 준비 중", error_message=None)
 
         if len(chunks) == 1:
             store.update(job_id, stage="AI가 회의록을 작성하는 중")
-            minutes = _ask(cfg, _final_prompt_from_transcript(chunks[0].text, job.attendees), Minutes, usage)
+            minutes = _ask(cfg, _final_prompt_from_transcript(chunks[0].text, job.attendees, rules), Minutes, usage)
         else:
             notes: list[ChunkNotes] = []
             for c in chunks:
@@ -333,11 +353,11 @@ def generate_minutes(job_id: str, store: JobStore, settings: Settings) -> None:
                     notes.append(ChunkNotes.model_validate(get_json(files, part)))
                     continue
                 store.update(job_id, stage=f"구간 {c.index + 1}/{len(chunks)} 정리 중", progress=round(c.index / total_steps * 100))
-                n = _ask(cfg, _chunk_prompt(c, len(chunks), job.attendees), ChunkNotes, usage)
+                n = _ask(cfg, _chunk_prompt(c, len(chunks), job.attendees, rules), ChunkNotes, usage)
                 put_json(files, part, n.model_dump())
                 notes.append(n)
             store.update(job_id, stage="전체 회의록으로 합치는 중", progress=round(len(chunks) / total_steps * 100))
-            minutes = _ask(cfg, _reduce_prompt(notes, job.attendees), Minutes, usage)
+            minutes = _ask(cfg, _reduce_prompt(notes, job.attendees, rules), Minutes, usage)
 
         job = store.get(job_id) or job
         put_json(

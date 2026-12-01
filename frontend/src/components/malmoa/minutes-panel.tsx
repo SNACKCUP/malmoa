@@ -21,6 +21,7 @@ import type { Job, MinutesFormat } from '@/lib/malmoa/types'
 import { cn } from '@/lib/utils'
 import { Notice, ToneBadge } from './common'
 import { MarkdownView } from './markdown-view'
+import { MinutesPromptDialog } from './minutes-prompt-dialog'
 import { USAGE_WARN_RATIO, usageRatios } from './usage-card'
 
 type View = 'all' | 'summary' | 'todo'
@@ -117,7 +118,16 @@ export function MinutesPanel({ job, transcriptChars }: { job: Job; transcriptCha
             </button>
           ))}
         </div>
-        <div className="mb-1">{regenerate}</div>
+        <div className="mb-1 flex flex-wrap gap-1">
+          <MinutesPromptDialog
+            job={job}
+            hasMinutes={!!doc}
+            className={btn}
+            disabled={!configured || running || start.isPending}
+            onStart={(rules) => start.mutate({ id: job.id, force: job.minutesReady, rules })}
+          />
+          {regenerate}
+        </div>
       </div>
 
       <div className="flex min-h-0 flex-1 flex-col gap-2 p-1.5">

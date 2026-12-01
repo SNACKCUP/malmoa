@@ -150,6 +150,21 @@ class MinutesUpdate(CamelModel):
     markdown: str = Field(max_length=200_000)
 
 
+class MinutesPrompt(CamelModel):
+    """'AI 프롬프트 수정' 창: 고칠 수 있는 작성 규칙. 출력 형식(JSON)은 앱이 정하므로 여기 없다"""
+
+    default_rules: str
+    rules: str  # 이 작업에 쓰일 규칙 (고친 것이 없으면 기본)
+    custom: bool
+    max_length: int
+
+
+class MinutesStart(CamelModel):
+    """회의록 만들기 요청. rules 를 보내면 이 작업의 작성 규칙으로 저장한다 (빈 값·기본과 같으면 기본으로 되돌림)"""
+
+    rules: str | None = Field(default=None, max_length=4000)
+
+
 class Health(CamelModel):
     status: Literal["ok"]
     database: Literal["ok"]  # DB 에 닿지 않으면 이 응답 대신 503
