@@ -16,7 +16,7 @@ import {
 import { Checkbox } from '@/components/malmoa/ui/checkbox'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/malmoa/ui/select'
 import { useDraftEventGuard, useHealth, useJobCreated } from '@/hooks/malmoa/queries'
-import { CHUNK_INTERVAL_MS } from '@/hooks/malmoa/useRecorder'
+import { AUDIO_BITS_PER_SECOND, CHUNK_INTERVAL_MS } from '@/hooks/malmoa/useRecorder'
 import { uploadAndTranscribe } from '@/lib/malmoa/api'
 import { fileStamp, formatBytes, formatClock, formatDuration } from '@/lib/malmoa/format'
 import { cn } from '@/lib/utils'
@@ -165,6 +165,17 @@ export function RecorderPanel() {
   const active = rec.status === 'recording' || rec.status === 'paused'
   const stopped = rec.status === 'stopped' && rec.result != null
   const unavailable = rec.error?.kind === 'unsupported' || rec.error?.kind === 'insecure'
+  // 파일 크기 한도: 서버 값(운영 50MB). 녹음 중에는 지금까지 크기로 남은 시간을 어림한다
+  const maxMb = health.data?.maxUploadMb ?? 50
+  const maxBytes = maxMb * 1024 * 1024
+  const sizeBytes = stopped ? rec.result!.blob.size : rec.saved.bytes
+  const elapsedForRate = stopped ? rec.result!.durationMs : rec.elapsedMs
+  const bytesPerMs = elapsedForRate > 60_000 && sizeBytes > 0 ? sizeBytes / elapsedForRate : AUDIO_BITS_PER_SECOND / 8 / 1000
+  const remainMs = Math.max(0, (maxBytes - sizeBytes) / bytesPerMs)
+  const tooBig = stopped && sizeBytes > maxBytes
+  const nearLimit = active && sizeBytes > maxBytes * 0.8
+  // 설정 음질 기준 녹음 가능 시간 (여유 15%)
+  const maxHours = Math.max(1, Math.floor((maxBytes * 8) / AUDIO_BITS_PER_SECOND / 3600 * 0.85))
   const lastSaved = rec.saved.at ? new Date(rec.saved.at).toLocaleTimeString('ko-KR', { hour12: false }) : null
   const baseName = rec.result ? `말모아_녹음_${fileStamp(new Date(rec.result.startedAt))}` : ''
   // 저장된 장치가 지금 연결되어 있지 않으면 기본 마이크로
@@ -311,7 +322,8 @@ export function RecorderPanel() {
               {rec.sampleRate ? `${rec.sampleRate.toLocaleString('en-US')} Hz` : '-- Hz'} · {stopped ? rec.result!.mimeType.toUpperCase() : 'MIC INPUT'}
             </StatusCell>
             <StatusCell className="flex-1 basis-56 justify-end font-mono text-[10px] text-[#006a6a]">
-              브라우저 보관: {rec.saved.chunks > 0 ? formatBytes(rec.saved.bytes) : stopped ? formatBytes(rec.result!.blob.size) : '0 B'}
+              브라우저 보관: {rec.saved.chunks > 0 ? formatBytes(rec.saved.bytes) : stopped ? formatBytes(rec.result!.blob.size) : '0 B'} / 최대 {maxMb}MB
+              {active && elapsedForRate > 60_000 && ` · 약 ${formatDuration(Math.round(remainMs / 1000))} 더 녹음 가능`}
             </StatusCell>
           </>
         }
@@ -361,6 +373,25 @@ export function RecorderPanel() {
           {rec.warning && (
             <Notice tone="warning" icon={<AlertTriangle />}>
               {rec.warning}
+            </Notice>
+          )}
+          {nearLimit && (
+            <Notice tone="warning" icon={<AlertTriangle />}>
+              <span className="font-bold">
+                녹음 파일이 {formatBytes(sizeBytes)}입니다. 파일 하나는 {maxMb}MB까지 변환할 수 있어 약 {formatDuration(Math.round(remainMs / 1000))} 뒤에 넘습니다.
+              </span>{' '}
+              회의가 더 이어지면 지금 ‘녹음 종료’ → ‘텍스트로 변환’을 누른 뒤 새로 녹음하세요.
+            </Notice>
+          )}
+          {tooBig && (
+            <Notice tone="error" icon={<AlertTriangle />}>
+              <p className="font-bold">
+                이 녹음은 {formatBytes(sizeBytes)}라 한 번에 변환할 수 있는 {maxMb}MB를 넘습니다.
+              </p>
+              <p className="mt-1">
+                녹음은 지워지지 않았습니다. 아래 ‘파일 저장’으로 내 컴퓨터에 먼저 저장하세요. 음질을 낮춰 크기를 줄이면(Mac 터미널:{' '}
+                <code className="font-mono">ffmpeg -i 원본.webm -c:a libopus -b:a 32k -ac 1 줄인파일.webm</code>) ‘파일 변환기’로 올릴 수 있습니다.
+              </p>
             </Notice>
           )}
 
@@ -452,7 +483,7 @@ export function RecorderPanel() {
             {/* 텍스트로 변환: 녹음 단추 오른쪽 (녹음을 마치면 다음 할 일) */}
             <button
               type="button"
-              disabled={!stopped || sending != null}
+              disabled={!stopped || sending != null || tooBig}
               onClick={sendToServer}
               className="flex h-full min-h-14 w-full items-center justify-center gap-2 bg-[#000080] px-3 text-[17px] font-bold text-white outline outline-1 -outline-offset-1 outline-black shadow-[inset_1px_1px_#bfc2ff,inset_-1px_-1px_#000] active:shadow-[inset_1px_1px_#000,inset_-1px_-1px_#bfc2ff] disabled:bg-[#808080] disabled:text-[#dfdfdf] disabled:opacity-100 disabled:[-webkit-text-fill-color:currentColor]"
             >
@@ -538,11 +569,15 @@ export function RecorderPanel() {
             <TranscribeProgress jobId={sentJob} sending={sending} onClose={() => setSentJob(null)} />
 
             {/* 도움말 상자 */}
-            <div className="grid gap-3 bg-[#eeeeee] p-3 w98-out md:grid-cols-3 lg:grid-cols-1 xl:grid-cols-3">
+            <div className="grid gap-3 bg-[#eeeeee] p-3 w98-out md:grid-cols-2 lg:grid-cols-1 xl:grid-cols-2">
               {[
                 ['단축키 안내', 'Alt+R(시작), Alt+P(일시정지), Alt+C(재개), Alt+S(종료)로 녹음을 제어합니다. Mac은 Option 키입니다.'],
                 ['안전한 데이터 보존', `녹음 중 ${CHUNK_INTERVAL_MS / 1000}초마다 브라우저에 저장해, 창이 갑자기 닫혀도 저장된 구간까지 다음 실행 때 불러올 수 있습니다.`],
                 ['참석자 기록', '참석자 태그를 붙여 두면 작업 목록·회의록에 함께 기록됩니다. 누가 말했는지 자동으로 구분하지는 않습니다.'],
+                [
+                  `긴 회의 (한 번에 약 ${maxHours}시간까지)`,
+                  `녹음 파일 하나는 ${maxMb}MB까지 변환할 수 있어, 한 번에 약 ${maxHours}시간까지 녹음하세요. 더 긴 회의는 2시간쯤마다 ‘녹음 종료 → 텍스트로 변환’을 누르고 새로 녹음하면 됩니다. 아래 상태 줄에서 지금 크기와 남은 시간을 볼 수 있습니다.`,
+                ],
               ].map(([t, d], i) => (
                 <div key={t} className="flex gap-2">
                   <span className="flex size-6 shrink-0 items-center justify-center bg-white text-[12px] font-bold w98-in">{i + 1}</span>

@@ -588,4 +588,6 @@ def get_original_file(request: Request, user: CurrentUser, job_id: str) -> Strea
     except FileNotFoundError:
         raise HTTPException(404, "원본 파일이 없습니다.") from None
     media = mimetypes.guess_type(job.stored_name)[0] or "application/octet-stream"
-    return StreamingResponse(chunks, media_type=media)
+    # 받기 단추(회의 작업목록)용 이름: 올린 이름 + 실제 저장된 형식의 확장자. inline 이라 재생·미리보기는 그대로
+    name = f"{Path(job.file_name).stem}{Path(job.stored_name).suffix}"
+    return StreamingResponse(chunks, media_type=media, headers={"Content-Disposition": f"inline; filename*=utf-8''{quote(name)}"})

@@ -197,9 +197,12 @@ export async function downloadFile(path: string, fallbackName: string): Promise<
 
 export const transcriptTxtPath = (id: string) => `/api/jobs/${id}/transcript.txt`
 
+/** 올린 원본 파일 (녹음·사진). downloadFile 로 받는다 */
+export const originalFilePath = (id: string) => `/api/jobs/${id}/file`
+
 /** 올린 원본(화이트보드 사진)을 인증 헤더와 함께 받아 화면에 쓸 수 있는 주소로 만든다. 다 쓰면 URL.revokeObjectURL */
 export async function originalFileUrl(id: string): Promise<string> {
-  const res = await send(`/api/jobs/${id}/file`)
+  const res = await send(originalFilePath(id))
   return URL.createObjectURL(await res.blob())
 }
 export const minutesFilePath = (id: string, format: MinutesFormat) => `/api/jobs/${id}/download?format=${format}`

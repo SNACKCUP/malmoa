@@ -15,6 +15,7 @@ import {
 } from '@/components/malmoa/ui/alert-dialog'
 import { Checkbox } from '@/components/malmoa/ui/checkbox'
 import { isActive, useDeleteJob, useHealth, useJobs, useStartTranscribe } from '@/hooks/malmoa/queries'
+import { downloadFile, originalFilePath } from '@/lib/malmoa/api'
 import { formatBytes, formatDuration } from '@/lib/malmoa/format'
 import type { Job } from '@/lib/malmoa/types'
 import { cn } from '@/lib/utils'
@@ -73,8 +74,42 @@ function StateCell({ job }: { job: Job }) {
   return <span className="font-bold text-[#00a02a]">● {job.minutesReady ? '회의록 완료' : '완료'}</span>
 }
 
+const actionBtn = 'px-2 py-0.5 text-[11px] whitespace-nowrap w98-out active:w98-pressed disabled:text-[#808080]'
+
+/** 올린 원본(녹음·사진)을 내 컴퓨터로 받기. 로그인 확인 뒤 백엔드가 보내 준다 (공개 주소 없음) */
+function DownloadOriginal({ job }: { job: Job }) {
+  const [state, setState] = useState<'idle' | 'busy' | 'error'>('idle')
+  const label = job.source === 'image' ? '사진 받기' : '녹음 받기'
+  return (
+    <button
+      type="button"
+      className={cn(actionBtn, state === 'error' && 'text-[#ba1a1a]')}
+      disabled={state === 'busy'}
+      title={`${job.fileName} (${formatBytes(job.sizeBytes)}) 받기`}
+      onClick={() => {
+        setState('busy')
+        downloadFile(originalFilePath(job.id), job.fileName).then(
+          () => setState('idle'),
+          () => setState('error'),
+        )
+      }}
+    >
+      💾 {state === 'busy' ? '받는 중…' : state === 'error' ? '받기 실패 · 다시' : label}
+    </button>
+  )
+}
+
 function JobAction({ job, onTranscribe, busy }: { job: Job; onTranscribe: (job: Job) => void; busy: boolean }) {
-  const btn = 'px-2 py-0.5 text-[11px] whitespace-nowrap w98-out active:w98-pressed'
+  return (
+    <span className="flex flex-wrap justify-center gap-1">
+      <JobMainAction job={job} onTranscribe={onTranscribe} busy={busy} />
+      <DownloadOriginal job={job} />
+    </span>
+  )
+}
+
+function JobMainAction({ job, onTranscribe, busy }: { job: Job; onTranscribe: (job: Job) => void; busy: boolean }) {
+  const btn = actionBtn
   if (job.transcriptReady) {
     return (
       <span className="flex justify-center gap-1">

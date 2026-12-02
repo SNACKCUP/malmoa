@@ -86,11 +86,11 @@
 | `PUT /api/jobs/{id}/transcript` | 원문 수정 JSON `{texts: string[]}` — 문장 순서·개수 그대로, 글자만 바꿈(시간 유지), 빈 문장은 삭제. 원문 .json·.txt 다시 쓰고 실패한 회의록 구간 메모 삭제 | `Transcript` (`edited: true`) | 400 문장 5,000자 초과, 404, 409 처리 중·문장 개수 다름 |
 | `GET /api/jobs/{id}/transcript.txt` | 원문 TXT 다운로드 (`{이름}_원문.txt`) | 파일 | 404 |
 | `POST /api/jobs/{id}/minutes?force=false` | 회의록 생성 시작 (내 AI 연결 설정 사용). 선택 JSON `{rules}`: 이 작업의 작성 규칙으로 저장 후 생성 (빈 값·기본과 같으면 기본으로, 최대 4,000자) | 202 `Job` | 400 원문 없음·AI 연결 미완성(`/api/settings/llm`의 `problem`), 409 이미 있음(force로 재생성)·처리 중, 422 규칙 너무 긺 |
-| `GET /api/jobs/{id}/minutes/prompt` | AI 프롬프트 수정 창의 작성 규칙 (2026-12-01) | `{defaultRules, rules, custom, maxLength}` | 404 |
+| `GET /api/jobs/{id}/minutes/prompt` | AI 프롬프트 편집 창의 작성 규칙 (2026-12-01) | `{defaultRules, rules, custom, maxLength}` | 404 |
 | `GET /api/jobs/{id}/minutes` | 회의록 | `{jobId, markdown, generatedAt, model, edited}` | 404 |
 | `PUT /api/jobs/{id}/minutes` | JSON `{markdown}` (최대 200,000자) 저장 | `MinutesDoc` (`edited: true`) | 404 |
 | `GET /api/jobs/{id}/download?format=md\|txt\|docx\|pdf` | 회의록 파일 (`{이름}_회의록.md/.txt/.docx/.pdf`, UTF-8 파일명). Word·PDF는 `services/export.py` | 파일 | 404, 500 PDF 한글 글꼴 없음 |
-| `GET /api/jobs/{id}/file` | 올린 원본 파일 (사진 미리보기용) | 파일 | 404 |
+| `GET /api/jobs/{id}/file` | 올린 원본 파일 (사진 미리보기·음성 재생·작업목록 '녹음 받기'). `Content-Disposition: inline; filename*=utf-8''<올린 이름+저장 확장자>` (2026-12-02) | 파일 | 404 |
 | `DELETE /api/jobs/{id}` | 작업 삭제: 원본·원문·회의록·임시 파일·작업 기록(참석자 포함). 참석자 명단은 남김 | 204 | 404, 409 처리 중, 500 파일 삭제 실패(기록은 남음) |
 
 작업 삭제 범위는 [2026-10-28-작업삭제.md](2026-10-28-작업삭제.md) 참고.

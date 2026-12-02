@@ -18,7 +18,7 @@ import type { Job } from '@/lib/malmoa/types'
 const FIXED_ITEMS = '회의 제목 · 회의 개요 · 주요 논의 내용 · 핵심 요약 · 결정 사항 · 담당자별 실행 과제 · 일정 및 마감일 · 추가 확인이 필요한 사항'
 
 /**
- * 'AI 프롬프트 수정': 회의록을 만들 때 AI에 보내는 작성 규칙을 고친 뒤 그 규칙으로 새로 만든다.
+ * 'AI 프롬프트 편집': 회의록을 만들 때 AI에 보내는 작성 규칙을 고친 뒤 그 규칙으로 새로 만든다.
  * 고친 규칙은 이 작업에 저장되어 다시 시도할 때도 쓰인다. 출력 형식(8개 항목, JSON)은 앱이 읽어야 해서 고칠 수 없다.
  */
 export function MinutesPromptDialog({
@@ -54,12 +54,12 @@ export function MinutesPromptDialog({
     >
       <AlertDialogTrigger asChild>
         <button type="button" className={className} disabled={disabled} title="AI에 보내는 회의록 작성 규칙을 고칩니다">
-          📝 AI 프롬프트 수정
+          📝 AI 프롬프트 편집
         </button>
       </AlertDialogTrigger>
       <AlertDialogContent className="max-h-[92dvh] overflow-y-auto data-[size=default]:max-w-[calc(100vw-2rem)] data-[size=default]:sm:max-w-3xl">
         <AlertDialogHeader>
-          <AlertDialogTitle>📝 AI 프롬프트 수정</AlertDialogTitle>
+          <AlertDialogTitle>📝 AI 프롬프트 편집</AlertDialogTitle>
           <AlertDialogDescription className="text-[12px] leading-relaxed">
             회의록을 만들 때 AI에 보내는 <b>작성 규칙</b>입니다. 고친 규칙은 이 회의에 저장되어, 다시 만들거나 다시 시도할 때도 쓰입니다.
           </AlertDialogDescription>
