@@ -46,6 +46,20 @@ def test_users_cannot_see_each_others_jobs(client):
     assert client.post(f"/api/jobs/{job['id']}/transcribe", headers=auth(other)).status_code == 404
 
 
+def test_download_original_recording(client):
+    """회의 작업목록 '녹음 받기': 본인만 원본을 받고, 받을 이름(올린 이름)이 헤더에 실린다"""
+    from urllib.parse import quote
+
+    token = register(client)
+    job = client.post("/api/jobs", files={"file": AUDIO}, headers=auth(token)).json()
+    res = client.get(f"/api/jobs/{job['id']}/file", headers=auth(token))
+    assert res.status_code == 200
+    assert res.content == AUDIO[1]
+    assert res.headers["content-disposition"] == f"inline; filename*=utf-8''{quote('회의.m4a')}"
+    other = register(client)
+    assert client.get(f"/api/jobs/{job['id']}/file", headers=auth(other)).status_code == 404
+
+
 def test_upload_rejects_bad_files(client):
     token = register(client)
     bad_ext = client.post("/api/jobs", files={"file": ("../../etc/passwd.exe", b"x")}, headers=auth(token))

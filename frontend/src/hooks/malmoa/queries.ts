@@ -11,6 +11,7 @@ export const keys = {
   job: (id: string) => ['jobs', id] as const,
   transcript: (id: string) => ['jobs', id, 'transcript'] as const,
   minutes: (id: string) => ['jobs', id, 'minutes'] as const,
+  minutesPrompt: (id: string) => ['jobs', id, 'minutes', 'prompt'] as const,
   health: ['health'] as const,
   people: ['people'] as const,
   events: ['events'] as const,
@@ -50,6 +51,10 @@ export function useMinutes(id: string, enabled: boolean) {
   return useQuery({ queryKey: keys.minutes(id), queryFn: () => api.getMinutes(id), enabled })
 }
 
+export function useMinutesPrompt(id: string, enabled: boolean) {
+  return useQuery({ queryKey: keys.minutesPrompt(id), queryFn: () => api.getMinutesPrompt(id), enabled })
+}
+
 export function useHealth() {
   return useQuery({ queryKey: keys.health, queryFn: api.getHealth, staleTime: 30_000 })
 }
@@ -70,7 +75,14 @@ export function useStartTranscribe() {
 
 export function useStartMinutes() {
   const update = useJobUpdater()
-  return useMutation({ mutationFn: ({ id, force }: { id: string; force?: boolean }) => api.startMinutes(id, force), onSuccess: update })
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: ({ id, force, rules }: { id: string; force?: boolean; rules?: string }) => api.startMinutes(id, force, rules),
+    onSuccess: (job, { rules }) => {
+      update(job)
+      if (rules !== undefined) void qc.invalidateQueries({ queryKey: keys.minutesPrompt(job.id) })
+    },
+  })
 }
 
 export function useSaveMinutes(id: string) {

@@ -21,6 +21,7 @@ import type { Job, MinutesFormat } from '@/lib/malmoa/types'
 import { cn } from '@/lib/utils'
 import { Notice, ToneBadge } from './common'
 import { MarkdownView } from './markdown-view'
+import { MinutesPromptDialog } from './minutes-prompt-dialog'
 import { USAGE_WARN_RATIO, usageRatios } from './usage-card'
 
 type View = 'all' | 'summary' | 'todo'
@@ -96,6 +97,17 @@ export function MinutesPanel({ job, transcriptChars }: { job: Job; transcriptCha
     </button>
   )
 
+  // AI 프롬프트 편집: 작성 규칙을 고쳐 그 규칙으로 만들기·다시 생성
+  const promptButton = (className: string) => (
+    <MinutesPromptDialog
+      job={job}
+      hasMinutes={job.minutesReady}
+      className={className}
+      disabled={!configured || running || start.isPending}
+      onStart={(rules) => start.mutate({ id: job.id, force: job.minutesReady, rules })}
+    />
+  )
+
   const shown = doc ? (view === 'all' ? doc.markdown : pickSections(doc.markdown, VIEWS.find((v) => v.value === view)!.match!)) : ''
 
   return (
@@ -117,7 +129,13 @@ export function MinutesPanel({ job, transcriptChars }: { job: Job; transcriptCha
             </button>
           ))}
         </div>
-        <div className="mb-1">{regenerate}</div>
+        {/* 회의록이 아직 없으면 아래 안내 칸에 같은 단추를 크게 둔다 */}
+        {(running || job.minutesReady) && (
+          <div className="mb-1 flex flex-wrap gap-1">
+            {promptButton(btn)}
+            {regenerate}
+          </div>
+        )}
       </div>
 
       <div className="flex min-h-0 flex-1 flex-col gap-2 p-1.5">
@@ -245,6 +263,11 @@ export function MinutesPanel({ job, transcriptChars }: { job: Job; transcriptCha
                 </p>
               </div>
             </div>
+            <div className="flex flex-wrap gap-1.5">
+              {regenerate}
+              {promptButton(btn)}
+            </div>
+            <p className="-mt-1 text-[11px] text-[#464653]">‘AI 프롬프트 편집’에서 AI에 보내는 작성 규칙(말투, 강조할 내용 등)을 고친 뒤 그 규칙으로 만들 수 있습니다.</p>
             {failed && job.errorMessage && (
               <Notice tone="error" icon={<AlertTriangle />}>
                 <p className="font-bold">회의록을 만들지 못했습니다.</p>

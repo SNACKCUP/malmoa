@@ -36,6 +36,8 @@ from app.features.malmoa.schemas.jobs import (
     JobList,
     JobStatus,
     MinutesDoc,
+    MinutesPrompt,
+    MinutesStart,
     MinutesUpdate,
     Transcript,
     TranscriptUpdate,
@@ -54,15 +56,21 @@ from app.features.malmoa.services.file_store import (
     job_prefixes,
     minutes_keys,
     minutes_notes_prefix,
+    minutes_prompt_key,
     put_json,
     put_text,
     transcript_keys,
     upload_key,
 )
-from app.features.malmoa.services.minutes import markdown_to_text
+from app.features.malmoa.services.minutes import (
+    DEFAULT_RULES,
+    PROMPT_MAX,
+    markdown_to_text,
+    read_custom_rules,
+)
 from app.features.malmoa.services.transcriber import write_transcript
 from app.features.malmoa.services.worker import Worker
-from app.features.malmoa.store import JobStore, now
+from app.features.malmoa.store import BUSY, JobStore, now
 
 router = APIRouter(prefix="/jobs", tags=["jobs"])
 log = logging.getLogger(__name__)
@@ -466,8 +474,14 @@ def download_transcript(request: Request, user: CurrentUser, job_id: str) -> Res
 
 
 @router.post("/{job_id}/minutes", status_code=status.HTTP_202_ACCEPTED, response_model=Job, responses={**ERRORS, 400: {"model": ErrorResponse}})
-def start_minutes(request: Request, user: CurrentUser, job_id: str, force: Annotated[bool, Query(description="이미 있는 회의록을 새로 만들기")] = False) -> Job:
-    """회의록 생성 시작 — 변환된 텍스트만 AI API로 전송한다"""
+def start_minutes(
+    request: Request,
+    user: CurrentUser,
+    job_id: str,
+    force: Annotated[bool, Query(description="이미 있는 회의록을 새로 만들기")] = False,
+    body: MinutesStart | None = None,
+) -> Job:
+    """회의록 생성 시작 — 변환된 텍스트만 AI API로 전송한다. body.rules 가 있으면 그 작성 규칙으로 만든다"""
     job = _get_job(request, job_id, user)
     if not job.transcript_ready:
         raise HTTPException(400, "먼저 음성을 텍스트로 변환해 주세요.")
@@ -477,11 +491,38 @@ def start_minutes(request: Request, user: CurrentUser, job_id: str, force: Annot
         raise HTTPException(400, problem)
     if job.minutes_ready and not force:
         raise HTTPException(409, "이미 회의록이 있습니다. 새로 만들려면 force=true로 요청하세요.")
+    if body is not None and body.rules is not None:
+        if job.task is not None or job.status in BUSY:
+            raise HTTPException(409, "이미 처리 중인 작업입니다.")
+        _save_custom_rules(job_id, body.rules)
     queued = _store(request).enqueue(job_id, "minutes", status=JobStatus.SUMMARIZING, progress=0, stage="회의록 작성 순서 대기 중", error_message=None)
     if queued is None:
         raise HTTPException(409, "이미 처리 중인 작업입니다.")
     _worker(request).wake()
     return queued
+
+
+def _save_custom_rules(job_id: str, rules: str) -> None:
+    """작성 규칙 저장. 기본과 같거나 비었으면 지운다. 규칙이 바뀌면 이전 규칙으로 만든 구간 메모는 버린다"""
+    files = get_store()
+    rules = rules.strip().replace("\r\n", "\n")
+    new = None if not rules or rules == DEFAULT_RULES else rules
+    if new == read_custom_rules(job_id):
+        return
+    if new is None:
+        files.delete(minutes_prompt_key(job_id))
+    else:
+        put_text(files, minutes_prompt_key(job_id), new)
+    delete_prefix(files, minutes_notes_prefix(job_id))
+    shutil.rmtree(get_settings().work_dir / f"{job_id}_minutes", ignore_errors=True)
+
+
+@router.get("/{job_id}/minutes/prompt", response_model=MinutesPrompt, responses=ERRORS)
+def get_minutes_prompt(request: Request, user: CurrentUser, job_id: str) -> MinutesPrompt:
+    """'AI 프롬프트 수정' 창에 보일 작성 규칙 (기본 · 이 작업에 저장된 것)"""
+    _get_job(request, job_id, user)
+    custom = read_custom_rules(job_id)
+    return MinutesPrompt(default_rules=DEFAULT_RULES, rules=custom or DEFAULT_RULES, custom=custom is not None, max_length=PROMPT_MAX)
 
 
 def _read_minutes(job_id: str) -> tuple[str, dict]:
@@ -547,4 +588,6 @@ def get_original_file(request: Request, user: CurrentUser, job_id: str) -> Strea
     except FileNotFoundError:
         raise HTTPException(404, "원본 파일이 없습니다.") from None
     media = mimetypes.guess_type(job.stored_name)[0] or "application/octet-stream"
-    return StreamingResponse(chunks, media_type=media)
+    # 받기 단추(회의 작업목록)용 이름: 올린 이름 + 실제 저장된 형식의 확장자. inline 이라 재생·미리보기는 그대로
+    name = f"{Path(job.file_name).stem}{Path(job.stored_name).suffix}"
+    return StreamingResponse(chunks, media_type=media, headers={"Content-Disposition": f"inline; filename*=utf-8''{quote(name)}"})

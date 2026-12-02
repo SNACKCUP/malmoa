@@ -6,7 +6,8 @@ import { appendChunk, assembleSession, createSession, deleteSession, listSession
 /** 구간 저장 주기. 브라우저가 갑자기 종료되면 최대 이만큼만 잃는다. */
 export const CHUNK_INTERVAL_MS = 10_000
 /** Opus 32kbps 모노 ≈ 2시간에 약 29MB — 말소리에는 충분하고, 저장소 파일당 한도(Supabase 무료 50MB) 안에 들어간다 */
-const AUDIO_BITS_PER_SECOND = 32_000
+/** 녹음 음질. 2시간 ≈ 29MB, 3시간 ≈ 43MB (운영 파일 한도 50MB 안). 브라우저에 따라 이보다 높게 녹음되기도 한다 */
+export const AUDIO_BITS_PER_SECOND = 32_000
 /** 녹음 시작 전에 확보되어 있어야 하는 브라우저 저장 공간 (2시간 분량 + 여유) */
 const MIN_FREE_BYTES = 200 * 1024 ** 2
 /** 입력 레벨이 이 값 아래로 QUIET_MS 동안 지속되면 "소리가 작다"고 안내 */

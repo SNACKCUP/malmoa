@@ -28,19 +28,20 @@ const AUDIO_EXTENSIONS = ['mp3', 'wav', 'm4a', 'webm', 'mp4', 'ogg']
 // 화이트보드 사진: 서버에서 글자를 읽어 텍스트로 바꾼다
 const IMAGE_EXTENSIONS = ['jpg', 'jpeg', 'png', 'heic', 'heif', 'webp']
 const ACCEPTED_EXTENSIONS = [...AUDIO_EXTENSIONS, ...IMAGE_EXTENSIONS]
-const MAX_UPLOAD_MB = 500
+// 서버 한도(/api/health 의 maxUploadMb)를 아직 못 받았을 때만 쓰는 값. 운영은 50 (Supabase 무료: 파일 하나 50MB)
+const FALLBACK_MAX_UPLOAD_MB = 50
 const LOW_CONFIDENCE = 0.4 // 사진 글자 인식 확신이 이보다 낮으면 '확인 필요'
 
 const extOf = (name: string) => name.split('.').pop()?.toLowerCase() ?? ''
 const isImage = (name: string) => IMAGE_EXTENSIONS.includes(extOf(name))
 
-function validate(file: File): string | null {
+function validate(file: File, maxMb: number): string | null {
   const ext = extOf(file.name)
   if (!ACCEPTED_EXTENSIONS.includes(ext)) {
     return `지원하지 않는 형식입니다 (.${ext || '확장자 없음'}). 녹음(MP3·WAV·M4A·WEBM)이나 사진(JPG·PNG·HEIC)을 선택해 주세요.`
   }
-  if (file.size > MAX_UPLOAD_MB * 1024 ** 2) {
-    return `파일이 너무 큽니다 (${formatBytes(file.size)}). 최대 ${MAX_UPLOAD_MB}MB까지 올릴 수 있습니다.`
+  if (file.size > maxMb * 1024 ** 2) {
+    return `파일이 너무 큽니다 (${formatBytes(file.size)}). 파일 하나는 최대 ${maxMb}MB까지 올릴 수 있습니다. 녹음이 길면 음질을 낮춰(예: ffmpeg -i 원본.webm -c:a libopus -b:a 32k -ac 1 줄인파일.webm) 크기를 줄이거나 나눠서 올려 주세요.`
   }
   return null
 }
@@ -131,6 +132,7 @@ export function SourceUpload({ onUploaded, compact = false }: { onUploaded?: (jo
   const uploading = progress != null && !uploadedName && !error
   const ext = file ? extOf(file.name) : null
   const model = health.data?.whisperModel
+  const maxMb = health.data?.maxUploadMb ?? FALLBACK_MAX_UPLOAD_MB
 
   const resetInput = () => {
     if (inputRef.current) inputRef.current.value = ''
@@ -139,7 +141,7 @@ export function SourceUpload({ onUploaded, compact = false }: { onUploaded?: (jo
 
   const pick = (f: File | undefined) => {
     if (!f || uploading) return
-    const err = validate(f)
+    const err = validate(f, maxMb)
     setError(err)
     setFile(err ? null : f)
     setProgress(undefined)
@@ -200,7 +202,7 @@ export function SourceUpload({ onUploaded, compact = false }: { onUploaded?: (jo
             <ScanText className="size-10 text-[#006a6a]" strokeWidth={2.5} />
           </span>
           <span className="text-[15px] font-bold">음성(MP3, WAV, M4A, WEBM) 및 사진(JPG, PNG, HEIC) 파일을 이곳으로 끌어다 놓으십시오.</span>
-          <span className="text-[12px] text-[#464653]">단일 파일 최대 {MAX_UPLOAD_MB}MB 지원 · 2시간 분량의 회의 녹음도 처리 · 사진은 글자를 읽어 텍스트로</span>
+          <span className="text-[12px] text-[#464653]">단일 파일 최대 {maxMb}MB · 말모아 녹음기로 녹음하면 3시간 회의까지 · 사진은 글자를 읽어 텍스트로</span>
           <span className="mt-1 flex flex-wrap justify-center gap-2">
             <span className="flex h-7 items-center gap-1 px-3 text-[12px] w98-out">
               <FolderOpen className="size-3.5" aria-hidden /> 찾아보기(<u>B</u>)...
@@ -246,7 +248,7 @@ export function SourceUpload({ onUploaded, compact = false }: { onUploaded?: (jo
               <CircleCheck className="size-3.5 text-[#00a02a]" aria-hidden /> 이미지 포맷: JPG, PNG, HEIC, WEBP
             </li>
             <li className="flex items-center gap-1.5">
-              <CircleCheck className="size-3.5 text-[#00a02a]" aria-hidden /> 최대 크기: 파일 하나당 {MAX_UPLOAD_MB}MB
+              <CircleCheck className="size-3.5 text-[#00a02a]" aria-hidden /> 최대 크기: 파일 하나당 {maxMb}MB
             </li>
             <li className="flex items-center gap-1.5">
               {file ? <CircleCheck className="size-3.5 text-[#00a02a]" aria-hidden /> : <CircleDashed className="size-3.5 text-[#464653]" aria-hidden />}
@@ -496,7 +498,7 @@ export function UploadPanel() {
                   모델: <b className="font-mono">Whisper-{model ?? '--'}</b> (이 Mac에서 실행)
                 </p>
                 <p className="text-[11px] text-[#464653]">
-                  ffmpeg {health.data?.ffmpeg ? '사용 가능' : '확인 필요'} · 최대 업로드 {health.data?.maxUploadMb ?? MAX_UPLOAD_MB}MB · AI 회의록{' '}
+                  ffmpeg {health.data?.ffmpeg ? '사용 가능' : '확인 필요'} · 최대 업로드 {health.data?.maxUploadMb ?? FALLBACK_MAX_UPLOAD_MB}MB · AI 회의록{' '}
                   {llm.data && !llm.data.problem ? `${llm.data.label} 연결됨` : '미연결'}
                 </p>
               </div>

@@ -24,6 +24,7 @@ import type {
   LlmSettingsInput,
   MinutesDoc,
   MinutesFormat,
+  MinutesPrompt,
   Person,
   Transcript,
   UsageLimits,
@@ -105,8 +106,12 @@ export const getTranscript = (id: string) => json<Transcript>(`/api/jobs/${id}/t
 /** 원문 수정 저장: 문장마다 고친 글자 (순서·개수는 지금 원문과 같게, 빈 문장은 지워진다) */
 export const saveTranscript = (id: string, texts: string[]) => json<Transcript>(`/api/jobs/${id}/transcript`, jsonBody('PUT', { texts }))
 
-/** 회의록 생성 시작. 변환된 텍스트만 AI API로 전송된다. force: 기존 회의록을 새로 만들기 */
-export const startMinutes = (id: string, force = false) => json<Job>(`/api/jobs/${id}/minutes${force ? '?force=true' : ''}`, { method: 'POST' })
+/** 회의록 생성 시작. 변환된 텍스트만 AI API로 전송된다. force: 기존 회의록을 새로 만들기, rules: 이 작업의 작성 규칙을 바꿔서 만들기 */
+export const startMinutes = (id: string, force = false, rules?: string) =>
+  json<Job>(`/api/jobs/${id}/minutes${force ? '?force=true' : ''}`, rules === undefined ? { method: 'POST' } : jsonBody('POST', { rules }))
+
+/** 'AI 프롬프트 수정' 창에 보일 작성 규칙 */
+export const getMinutesPrompt = (id: string) => json<MinutesPrompt>(`/api/jobs/${id}/minutes/prompt`)
 
 export const getMinutes = (id: string) => json<MinutesDoc>(`/api/jobs/${id}/minutes`)
 
@@ -192,9 +197,12 @@ export async function downloadFile(path: string, fallbackName: string): Promise<
 
 export const transcriptTxtPath = (id: string) => `/api/jobs/${id}/transcript.txt`
 
+/** 올린 원본 파일 (녹음·사진). downloadFile 로 받는다 */
+export const originalFilePath = (id: string) => `/api/jobs/${id}/file`
+
 /** 올린 원본(화이트보드 사진)을 인증 헤더와 함께 받아 화면에 쓸 수 있는 주소로 만든다. 다 쓰면 URL.revokeObjectURL */
 export async function originalFileUrl(id: string): Promise<string> {
-  const res = await send(`/api/jobs/${id}/file`)
+  const res = await send(originalFilePath(id))
   return URL.createObjectURL(await res.blob())
 }
 export const minutesFilePath = (id: string, format: MinutesFormat) => `/api/jobs/${id}/download?format=${format}`

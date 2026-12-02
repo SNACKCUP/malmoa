@@ -57,6 +57,11 @@ def minutes_note_key(job_id: str, index: int) -> str:
     return f"{minutes_notes_prefix(job_id)}chunk_{index:03d}.json"
 
 
+def minutes_prompt_key(job_id: str) -> str:
+    """'AI 프롬프트 수정'으로 고친 회의록 작성 규칙. minutes/{job_id}. 아래라 작업을 지우면 함께 지워진다"""
+    return f"minutes/{job_id}.prompt.txt"
+
+
 def job_prefixes(job_id: str) -> tuple[str, ...]:
     """작업 하나에 딸린 원문·회의록 키의 접두사 (삭제 범위). 원본은 upload_key 로 따로"""
     return f"transcripts/{job_id}.", f"minutes/{job_id}."
