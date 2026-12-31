@@ -480,12 +480,13 @@ export function RecorderPanel() {
                 ■ 녹음 종료 (Alt+S)
               </button>
             </div>
-            {/* 텍스트로 변환: 녹음 단추 오른쪽 (녹음을 마치면 다음 할 일) */}
+            {/* 텍스트로 변환: 녹음 단추 오른쪽 (녹음을 마치면 다음 할 일). 높이는 격자가 맞춘다 —
+                h-full 을 주면 iOS 17 이하 Safari 가 줄 높이를 잘못 계산해 녹음 단추 아랫줄이 결과 칸에 가려진다 (트러블 #53) */}
             <button
               type="button"
               disabled={!stopped || sending != null || tooBig}
               onClick={sendToServer}
-              className="flex h-full min-h-14 w-full items-center justify-center gap-2 bg-[#000080] px-3 text-[17px] font-bold text-white outline outline-1 -outline-offset-1 outline-black shadow-[inset_1px_1px_#bfc2ff,inset_-1px_-1px_#000] active:shadow-[inset_1px_1px_#000,inset_-1px_-1px_#bfc2ff] disabled:bg-[#808080] disabled:text-[#dfdfdf] disabled:opacity-100 disabled:[-webkit-text-fill-color:currentColor]"
+              className="flex min-h-14 w-full items-center justify-center gap-2 bg-[#000080] px-3 text-[17px] font-bold text-white outline outline-1 -outline-offset-1 outline-black shadow-[inset_1px_1px_#bfc2ff,inset_-1px_-1px_#000] active:shadow-[inset_1px_1px_#000,inset_-1px_-1px_#bfc2ff] disabled:bg-[#808080] disabled:text-[#dfdfdf] disabled:opacity-100 disabled:[-webkit-text-fill-color:currentColor]"
             >
               <span aria-hidden>🚀</span>
               {sending == null
