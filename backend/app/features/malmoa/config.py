@@ -3,6 +3,7 @@ from pathlib import Path
 from typing import Literal
 from zoneinfo import ZoneInfo
 
+from pydantic import field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 BACKEND_DIR = Path(__file__).resolve().parents[3]
@@ -78,6 +79,12 @@ class Settings(BaseSettings):
 
     # 로컬 저장 폴더 (원본·원문·회의록, 그리고 s3 모드에서도 쓰는 변환 임시 폴더 work/). 환경 변수 MALMOA_FILES_DIR
     malmoa_files_dir: Path = BACKEND_DIR / "storage"
+
+    @field_validator("malmoa_files_dir", mode="before")
+    @classmethod
+    def _empty_files_dir_is_default(cls, value: object) -> object:
+        """.env 에 `MALMOA_FILES_DIR=` 로 비워 두면 기본 폴더. 그대로 두면 Path("") = 지금 폴더라 녹음이 git 이 보는 곳에 쌓인다 (트러블 #54)"""
+        return BACKEND_DIR / "storage" if isinstance(value, str) and not value.strip() else value
 
     # 업로드 원본·변환 원문·회의록을 둘 곳 (services/file_store.py). local: 위 폴더 / s3: S3 호환 저장소의 비공개 버킷.
     # 환경 변수 MALMOA_FILES_BACKEND. 필드 이름을 storage_backend 로 두면 meerkit 의 STORAGE_BACKEND 를 읽어 버리므로 이름을 달리했다.
