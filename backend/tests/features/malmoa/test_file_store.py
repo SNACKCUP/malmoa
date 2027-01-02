@@ -179,3 +179,11 @@ def test_mode_comes_from_conftest_not_env_file():
     else:
         assert s.storage_s3_endpoint_url == "" and s.storage_private_bucket == ""
         assert isinstance(store, LocalStore)
+
+
+def test_empty_files_dir_means_default_storage(monkeypatch, tmp_path):
+    """.env.example 처럼 MALMOA_FILES_DIR= 로 비워 두면 backend/storage (지금 폴더가 아니라). 값을 넣으면 그 폴더"""
+    monkeypatch.setenv("MALMOA_FILES_DIR", "")
+    assert Settings().work_dir == BACKEND_DIR / "storage" / "work"
+    monkeypatch.setenv("MALMOA_FILES_DIR", str(tmp_path))
+    assert Settings().storage_dir == tmp_path
